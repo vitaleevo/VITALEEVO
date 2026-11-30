@@ -64,12 +64,16 @@ jobs:
       - name: Dependências, segredos e SBOM
         run: |
           mkdir -p scan-reports
+          # O POM é resolvido pelo Maven. O JAR em apps/api/target cobre as dependências
+          # Java e evita o 429 do Maven Central durante o scan.
           docker run --rm -v "$PWD:/repo:ro" ghcr.io/aquasecurity/trivy:0.76.2 fs /repo --disable-telemetry \
             --skip-dirs /repo/.git,/repo/apps/web/node_modules,/repo/apps/web/.next,/repo/apps/web/playwright-report,/repo/apps/web/test-results \
-            --skip-files /repo/.env --scanners vuln,secret --severity HIGH,CRITICAL --exit-code 1
+            --skip-files /repo/.env --skip-files /repo/apps/api/pom.xml \
+            --scanners vuln,secret --severity HIGH,CRITICAL --exit-code 1
           docker run --rm -v "$PWD:/repo:ro" ghcr.io/aquasecurity/trivy:0.76.2 fs /repo --disable-telemetry \
             --skip-dirs /repo/.git,/repo/apps/web/node_modules,/repo/apps/web/.next \
-            --skip-files /repo/.env --format cyclonedx > scan-reports/bom.cdx.json
+            --skip-files /repo/.env --skip-files /repo/apps/api/pom.xml \
+            --format cyclonedx > scan-reports/bom.cdx.json
       - name: Guardar evidência de verificação
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
