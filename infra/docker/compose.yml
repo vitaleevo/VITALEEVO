@@ -1,0 +1,42 @@
+name: atende-local
+services:
+  postgres:
+    image: postgres:17.12-bookworm
+    environment:
+      POSTGRES_PASSWORD: ${ATENDE_DB_ADMIN_PASSWORD:?defina ATENDE_DB_ADMIN_PASSWORD}
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+      ATENDE_DB_MIGRATOR_PASSWORD: ${ATENDE_DB_MIGRATOR_PASSWORD:?defina ATENDE_DB_MIGRATOR_PASSWORD}
+      ATENDE_DB_RUNTIME_PASSWORD: ${ATENDE_DB_RUNTIME_PASSWORD:?defina ATENDE_DB_RUNTIME_PASSWORD}
+      ATENDE_KEYCLOAK_DB_PASSWORD: ${ATENDE_KEYCLOAK_DB_PASSWORD:?defina ATENDE_KEYCLOAK_DB_PASSWORD}
+    ports:
+      - "127.0.0.1:${ATENDE_DB_PORT:-54330}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./init-postgres.sql:/docker-entrypoint-initdb.d/10-atende.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.2
+    command: ["start-dev", "--import-realm"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/atende_keycloak
+      KC_DB_USERNAME: atende_keycloak
+      KC_DB_PASSWORD: ${ATENDE_KEYCLOAK_DB_PASSWORD:?defina ATENDE_KEYCLOAK_DB_PASSWORD}
+      KC_HOSTNAME: http://localhost:${ATENDE_KEYCLOAK_PORT:-8180}
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KC_BOOTSTRAP_ADMIN_USERNAME:?defina KC_BOOTSTRAP_ADMIN_USERNAME}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_BOOTSTRAP_ADMIN_PASSWORD:?defina KC_BOOTSTRAP_ADMIN_PASSWORD}
+    ports:
+      - "127.0.0.1:${ATENDE_KEYCLOAK_PORT:-8180}:8080"
+    volumes:
+      - ../keycloak/atende-local-realm.json:/opt/keycloak/data/import/atende-local-realm.json:ro
+
+volumes:
+  postgres-data:

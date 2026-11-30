@@ -1,0 +1,13 @@
+.env
+.env.*
+!.env.example
+node_modules/
+.next/
+target/
+*.tsbuildinfo
+next-env.d.ts
+playwright-report/
+test-results/
+*.log
+.idea/
+.vscode/

@@ -1,0 +1,83 @@
+name: Fundação ATENDE
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  NEXT_TELEMETRY_DISABLED: "1"
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version-file: .java-version
+          cache: maven
+          cache-dependency-path: apps/api/pom.xml
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - name: Limite de código, matriz, Compose e OpenAPI
+        run: |
+          node scripts/verificar-tamanho-codigo.mjs
+          node scripts/check-traceability.mjs
+          node scripts/init-local-env.mjs
+          docker compose --env-file .env -f infra/docker/compose.yml config --quiet
+          npx --yes @redocly/cli@2.84.0 lint
+      - name: Arrancar PostgreSQL e Keycloak com Docker Compose
+        run: bash scripts/verificar-servicos-compose.sh
+      - name: Java, Flyway, OIDC e PostgreSQL em Testcontainers
+        run: bash ./mvnw -B -ntp -f apps/api/pom.xml verify
+      - name: Confirmar bloqueio do perfil de produção
+        run: |
+          if java -jar apps/api/target/atende-api-0.1.0-SNAPSHOT.jar --spring.profiles.active=production > guard.log 2>&1; then
+            exit 1
+          fi
+          grep -F 'A fundação do ATENDE permite apenas os perfis local e test.' guard.log
+      - name: Web, lint e E2E
+        working-directory: apps/web
+        run: |
+          npm ci
+          npm audit --audit-level=high
+          npm run lint -- --max-warnings=0
+          npm run build
+          npm run typecheck
+          npx playwright install --with-deps chromium
+          npm run test:e2e
+      - name: Análise estática
+        run: |
+          docker run --rm -v "$PWD:/src:ro" -w /src semgrep/semgrep:1.187.0 \
+            semgrep scan --config p/default --metrics off --error apps/api/src/main apps/web/app
+      - name: Dependências, segredos e SBOM
+        run: |
+          mkdir -p scan-reports
+          docker run --rm -v "$PWD:/repo:ro" ghcr.io/aquasecurity/trivy:0.76.2 fs /repo --disable-telemetry \
+            --skip-dirs /repo/.git,/repo/apps/web/node_modules,/repo/apps/web/.next,/repo/apps/web/playwright-report,/repo/apps/web/test-results \
+            --skip-files /repo/.env --scanners vuln,secret --severity HIGH,CRITICAL --exit-code 1
+          docker run --rm -v "$PWD:/repo:ro" ghcr.io/aquasecurity/trivy:0.76.2 fs /repo --disable-telemetry \
+            --skip-dirs /repo/.git,/repo/apps/web/node_modules,/repo/apps/web/.next \
+            --skip-files /repo/.env --format cyclonedx > scan-reports/bom.cdx.json
+      - name: Guardar evidência de verificação
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: evidencias-fundacao
+          path: |
+            apps/api/target/surefire-reports/*.xml
+            apps/api/target/failsafe-reports/TEST-*.xml
+            apps/web/playwright-report/
+            scan-reports/
+          if-no-files-found: ignore

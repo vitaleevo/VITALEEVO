@@ -1,0 +1,50 @@
+spring:
+  application:
+    name: atende-api
+  lifecycle:
+    timeout-per-shutdown-phase: 15s
+  profiles:
+    default: disabled
+  datasource:
+    url: ${ATENDE_DB_URL}
+    username: atende_runtime
+    password: ${ATENDE_DB_RUNTIME_PASSWORD}
+    hikari:
+      maximum-pool-size: 10
+  flyway:
+    url: ${ATENDE_DB_URL}
+    user: atende_migrator
+    password: ${ATENDE_DB_MIGRATOR_PASSWORD}
+    default-schema: atende
+    schemas: atende
+    clean-disabled: true
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${ATENDE_OIDC_ISSUER}
+          jwk-set-uri: ${ATENDE_OIDC_JWKS}
+          jws-algorithms: RS256
+          audiences: atende-api
+server:
+  address: 127.0.0.1
+  port: ${ATENDE_API_PORT:8080}
+  shutdown: graceful
+  error:
+    include-message: never
+    include-stacktrace: never
+spring.mvc.problemdetails.enabled: true
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,db
+logging.structured.format.console: ecs

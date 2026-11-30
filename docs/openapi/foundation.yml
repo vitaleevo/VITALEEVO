@@ -1,0 +1,134 @@
+openapi: 3.1.0
+info:
+  title: ATENDE — API da fundação
+  version: 0.1.0
+  description: Contrato da leitura da auditoria e das sondas do ambiente local.
+servers:
+  - url: http://127.0.0.1:8080
+paths:
+  /api/v1/admin/audit-logs:
+    get:
+      operationId: listAuditLogs
+      summary: Consultar o trilho de auditoria
+      description: Exige uma conta activa com função AUDITOR global e autenticação de nível 2.
+      security:
+        - bearerToken: []
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
+        - name: cursor
+          in: query
+          schema: { type: string, maxLength: 96 }
+      responses:
+        "200":
+          description: Registos por data e identificador em ordem decrescente.
+          headers:
+            X-Correlation-ID:
+              $ref: "#/components/headers/CorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuditPage"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Problem"
+  /actuator/health/liveness:
+    get:
+      security: []
+      operationId: getLiveness
+      summary: Consultar o estado do processo
+      responses:
+        "200":
+          $ref: "#/components/responses/Probe"
+        "503":
+          $ref: "#/components/responses/Probe"
+  /actuator/health/readiness:
+    get:
+      security: []
+      operationId: getReadiness
+      summary: Consultar a prontidão da API e da base de dados
+      responses:
+        "200":
+          $ref: "#/components/responses/Probe"
+        "503":
+          $ref: "#/components/responses/Probe"
+components:
+  securitySchemes:
+    bearerToken:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  headers:
+    CorrelationId:
+      schema: { type: string, format: uuid }
+  responses:
+    Problem:
+      description: Erro de paginação, autorização ou disponibilidade.
+      headers:
+        X-Correlation-ID:
+          $ref: "#/components/headers/CorrelationId"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    Unauthorized:
+      description: Credencial ausente ou inválida.
+      headers:
+        WWW-Authenticate:
+          schema: { type: string, const: Bearer }
+        X-Correlation-ID:
+          $ref: "#/components/headers/CorrelationId"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    Probe:
+      description: Estado da sonda sem detalhes sobre os componentes.
+      headers:
+        X-Correlation-ID:
+          $ref: "#/components/headers/CorrelationId"
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [status]
+            properties:
+              status: { type: string }
+  schemas:
+    AuditPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/AuditEntry"
+        nextCursor: { type: [string, "null"], maxLength: 96 }
+    AuditEntry:
+      type: object
+      required: [id, actorId, action, resourceType, resourceId, occurredAt, correlationId, outcome]
+      properties:
+        id: { type: string, format: uuid }
+        actorId: { type: [string, "null"], format: uuid }
+        action: { type: string }
+        resourceType: { type: string }
+        resourceId: { type: [string, "null"], format: uuid }
+        occurredAt: { type: string, format: date-time }
+        correlationId: { type: string, format: uuid }
+        outcome: { type: string, enum: [ALLOWED, DENIED] }
+    Problem:
+      type: object
+      required: [type, title, status, code, traceId]
+      properties:
+        type: { type: string, format: uri-reference }
+        title: { type: string }
+        status: { type: integer }
+        code: { type: string }
+        traceId: { type: string, format: uuid }

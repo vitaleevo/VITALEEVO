@@ -1,0 +1,8 @@
+apis:
+  foundation:
+    root: docs/openapi/foundation.yml
+extends:
+  - minimal
+rules:
+  no-server-example.com: error
+  security-defined: error
