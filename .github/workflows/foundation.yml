@@ -63,17 +63,44 @@ jobs:
             semgrep scan --config p/default --metrics off --error apps/api/src/main apps/web/app
       - name: Dependências, segredos e SBOM
         run: |
-          mkdir -p scan-reports
-          # O POM é resolvido pelo Maven. O JAR em apps/api/target cobre as dependências
-          # Java e evita o 429 do Maven Central durante o scan.
-          docker run --rm -v "$PWD:/repo:ro" ghcr.io/aquasecurity/trivy:0.76.2 fs /repo --disable-telemetry \
-            --skip-dirs /repo/.git,/repo/apps/web/node_modules,/repo/apps/web/.next,/repo/apps/web/playwright-report,/repo/apps/web/test-results \
-            --skip-files /repo/.env --skip-files /repo/apps/api/pom.xml \
+          mkdir -p scan-reports "$RUNNER_TEMP/trivy"
+          scanner=(docker run --rm -v "$PWD:/repo:ro" -v "$RUNNER_TEMP/trivy:/root/.cache/trivy" ghcr.io/aquasecurity/trivy:0.76.2)
+          exclusoes=(
+            --skip-dirs /repo/.git,/repo/apps/api/target,/repo/apps/web/node_modules,/repo/apps/web/.next,/repo/apps/web/playwright-report,/repo/apps/web/test-results,/repo/scan-reports
+            --skip-files /repo/.env --skip-files /repo/apps/api/pom.xml
+          )
+          "${scanner[@]}" fs /repo --disable-telemetry "${exclusoes[@]}" \
             --scanners vuln,secret --severity HIGH,CRITICAL --exit-code 1
-          docker run --rm -v "$PWD:/repo:ro" ghcr.io/aquasecurity/trivy:0.76.2 fs /repo --disable-telemetry \
-            --skip-dirs /repo/.git,/repo/apps/web/node_modules,/repo/apps/web/.next \
-            --skip-files /repo/.env --skip-files /repo/apps/api/pom.xml \
-            --format cyclonedx > scan-reports/bom.cdx.json
+          "${scanner[@]}" fs /repo --disable-telemetry "${exclusoes[@]}" \
+            --format cyclonedx > scan-reports/bom-web.cdx.json
+
+          bash ./mvnw -B -ntp -f apps/api/pom.xml \
+            org.cyclonedx:cyclonedx-maven-plugin:2.9.3:makeBom \
+            -DoutputDirectory="$PWD/scan-reports" -DoutputName=bom-java \
+            -DoutputFormat=json -DincludeTestScope=false
+          mv scan-reports/bom-java.json scan-reports/bom-java.cdx.json
+          "${scanner[@]}" sbom /repo/scan-reports/bom-java.cdx.json \
+            --disable-telemetry --quiet --scanners vuln --severity HIGH,CRITICAL --exit-code 1 \
+            --format json > scan-reports/vulnerabilidades-java.json
+          node <<'JS'
+          const { readFileSync } = require("node:fs");
+          const manifesto = JSON.parse(readFileSync("scan-reports/bom-java.cdx.json", "utf8"));
+          const relatorio = JSON.parse(readFileSync("scan-reports/vulnerabilidades-java.json", "utf8"));
+          const dependencias = (manifesto.components ?? []).filter(
+            (pacote) => pacote.purl?.startsWith("pkg:maven/"),
+          );
+          const analisados = (relatorio.Results ?? [])
+            .filter((resultado) => resultado.Type === "jar")
+            .flatMap((resultado) => resultado.Packages ?? []);
+          const reconhecidos = new Set(analisados.map((pacote) => pacote.Identifier?.PURL));
+          const ausentes = dependencias.filter((pacote) => !reconhecidos.has(pacote.purl));
+          if (dependencias.length === 0 || ausentes.length > 0) {
+            throw new Error("A análise não reconheceu os componentes Maven do SBOM: " +
+              ausentes.map((pacote) => pacote.purl).join(", "));
+          }
+          console.log(dependencias.length + " componentes Maven no SBOM. " +
+            analisados.length + " pacotes Java reconhecidos pelo Trivy.");
+          JS
       - name: Guardar evidência de verificação
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
