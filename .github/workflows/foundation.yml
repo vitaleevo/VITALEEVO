@@ -74,8 +74,8 @@ jobs:
           "${scanner[@]}" fs /repo --disable-telemetry "${exclusoes[@]}" \
             --format cyclonedx > scan-reports/bom-web.cdx.json
 
-          bash ./mvnw -B -ntp -f apps/api/pom.xml \
-            org.cyclonedx:cyclonedx-maven-plugin:2.9.3:makeBom \
+          bash ./mvnw -B -ntp -U -f apps/api/pom.xml \
+            org.cyclonedx:cyclonedx-maven-plugin:2.9.1:makeBom \
             -DoutputDirectory="$PWD/scan-reports" -DoutputName=bom-java \
             -DoutputFormat=json -DincludeTestScope=false
           mv scan-reports/bom-java.json scan-reports/bom-java.cdx.json
